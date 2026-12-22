@@ -41,6 +41,7 @@ const TALLY_SHEET = 'Tally';
 const MEMBERS_SHEET = 'Members';
 const WEEKLY_RESULTS_SHEET = 'Weekly Results';
 const GAMBLING_SHEET = 'Gambling Analysis';
+const SEASON_WRAPUP_SHEET = 'Season Wrap-Up';
 const TIE_MARKER = 'TIE'; // Actual Winner value for a completed game with no winner
 const WEATHER_HISTORY_YEARS = 5;
 const STARTING_BANKROLL = 100;
@@ -70,7 +71,7 @@ const COL_HOME = 6;
 const PICK_GREEN = '#b7e1cd';
 const INCOMPLETE_RED = '#f4cccc';
 
-const SYSTEM_SHEETS = [SCHEDULE_SHEET, DIVWIN_SHEET, TALLY_SHEET, MEMBERS_SHEET, WEEKLY_RESULTS_SHEET, GAMBLING_SHEET];
+const SYSTEM_SHEETS = [SCHEDULE_SHEET, DIVWIN_SHEET, TALLY_SHEET, MEMBERS_SHEET, WEEKLY_RESULTS_SHEET, GAMBLING_SHEET, SEASON_WRAPUP_SHEET];
 
 const DIVISIONS = {
   'AFC East': ['Buffalo Bills', 'Miami Dolphins', 'New England Patriots', 'New York Jets'],
@@ -665,10 +666,12 @@ function computeResults() {
   const tallySheet = getOrCreateSheet(TALLY_SHEET);
   const weeklySheet = getOrCreateSheet(WEEKLY_RESULTS_SHEET);
   const gamblingSheet = getOrCreateSheet(GAMBLING_SHEET);
+  const wrapUpSheet = getOrCreateSheet(SEASON_WRAPUP_SHEET);
   divSheet.clear();
   tallySheet.clear();
   weeklySheet.clear();
   gamblingSheet.clear();
+  wrapUpSheet.clear();
 
   if (!master) return;
   const numGames = master.getLastRow() - (FIRST_DATA_ROW - 1);
@@ -678,10 +681,12 @@ function computeResults() {
     tallySheet.getRange(1, 1).setValue('Add members and picks to see results.');
     weeklySheet.getRange(1, 1).setValue('Add members and picks to see results.');
     gamblingSheet.getRange(1, 1).setValue('Add members and picks to see results.');
+    wrapUpSheet.getRange(1, 1).setValue('Add members and picks to see results.');
     protectReadOnlySheet(divSheet);
     protectReadOnlySheet(tallySheet);
     protectReadOnlySheet(weeklySheet);
     protectReadOnlySheet(gamblingSheet);
+    protectReadOnlySheet(wrapUpSheet);
     return;
   }
 
@@ -730,12 +735,14 @@ function computeResults() {
 
   writeDivisionWinners(divSheet, members, complete, pickedCounts, numGames, results, divNames);
   writeTally(tallySheet, members, complete, results, divNames);
-  writeWeeklyResults(weeklySheet, members, picksByGame, masterWeeks, actualWinners, numGames);
-  writeGamblingAnalysis(gamblingSheet, members, picksByGame, masterWeeks, actualWinners, masterAwayHome, awayMoneyLines, homeMoneyLines);
+  const weeklyStats = writeWeeklyResults(weeklySheet, members, picksByGame, masterWeeks, actualWinners, numGames);
+  const gamblingStats = writeGamblingAnalysis(gamblingSheet, members, picksByGame, masterWeeks, actualWinners, masterAwayHome, awayMoneyLines, homeMoneyLines);
+  writeSeasonWrapUp(wrapUpSheet, members, weeklyStats, gamblingStats);
   protectReadOnlySheet(divSheet);
   protectReadOnlySheet(tallySheet);
   protectReadOnlySheet(weeklySheet);
   protectReadOnlySheet(gamblingSheet);
+  protectReadOnlySheet(wrapUpSheet);
 }
 
 const ALL_TEAMS = Object.keys(DIVISIONS).reduce(function (acc, div) { return acc.concat(DIVISIONS[div]); }, []);
@@ -1047,6 +1054,15 @@ function writeWeeklyResults(sheet, members, picksByGame, masterWeeks, actualWinn
   sheet.getRange(matrixHeaderRow, 1, 1, width).setFontWeight('bold');
   sheet.getRange(totalRowNumber, 1, 1, width).setFontWeight('bold');
   sheet.autoResizeColumns(1, width);
+
+  return {
+    weeks: weeks,
+    completedPerWeek: completedPerWeek,
+    correctPerWeek: correctPerWeek,
+    playedPerWeek: playedPerWeek,
+    totalCorrect: totalCorrect,
+    totalPlayed: totalPlayed,
+  };
 }
 
 function formatRecord(correct, played, weekHasCompletedGames) {
@@ -1140,6 +1156,8 @@ function writeGamblingAnalysis(sheet, members, picksByGame, masterWeeks, actualW
   sheet.getRange(1, 1, padded.length, width).setValues(padded);
   sheet.getRange(matrixHeaderRow, 1, 1, width).setFontWeight('bold');
   sheet.autoResizeColumns(1, width);
+
+  return { weeks: weeks, perMemberWeeks: perMemberWeeks };
 }
 
 /** Profit per $1 staked if a bet at this American moneyline wins. */
@@ -1211,4 +1229,161 @@ function buildBankrollSummary(members, perMemberWeeks, weeks) {
     lines.push((i + 1) + '. ' + s.name + ' — $' + s.bankroll.toFixed(2));
   });
   return lines;
+}
+
+/**
+ * Ranks every member best-to-worst by season picking record (win %, then
+ * total correct, then bankroll as a tiebreak), and writes a free, rule-based
+ * "comical recap" paragraph per member built from patterns in their own
+ * stats - no AI/API involved, so it's automatic and free like everything
+ * else here, at the cost of reusing phrasing across runs/leagues rather
+ * than writing fresh prose each time.
+ */
+function writeSeasonWrapUp(sheet, members, weeklyStats, gamblingStats) {
+  const summaries = members.map(function (mem, m) {
+    const correct = weeklyStats.totalCorrect[m];
+    const played = weeklyStats.totalPlayed[m];
+    const winPct = played ? correct / played : null;
+
+    let bankroll = STARTING_BANKROLL;
+    for (let i = 0; i < gamblingStats.weeks.length; i++) {
+      const entry = gamblingStats.perMemberWeeks[m][gamblingStats.weeks[i]];
+      if (entry.pending) break;
+      bankroll = entry.bankroll;
+    }
+
+    let bestWeek = null;
+    let worstWeek = null;
+    weeklyStats.weeks.forEach(function (w) {
+      const p = weeklyStats.playedPerWeek[m][w];
+      if (p < 3) return; // too few games that week to mean much
+      const pct = weeklyStats.correctPerWeek[m][w] / p;
+      const entry = { week: w, pct: pct, correct: weeklyStats.correctPerWeek[m][w], played: p };
+      if (!bestWeek || pct > bestWeek.pct) bestWeek = entry;
+      if (!worstWeek || pct < worstWeek.pct) worstWeek = entry;
+    });
+
+    return { name: mem, correct: correct, played: played, winPct: winPct, bankroll: bankroll, bestWeek: bestWeek, worstWeek: worstWeek };
+  });
+
+  const ranked = summaries.slice().sort(function (a, b) {
+    if (a.winPct === null && b.winPct === null) return b.bankroll - a.bankroll;
+    if (a.winPct === null) return 1;
+    if (b.winPct === null) return -1;
+    if (b.winPct !== a.winPct) return b.winPct - a.winPct;
+    if (b.correct !== a.correct) return b.correct - a.correct;
+    return b.bankroll - a.bankroll;
+  });
+
+  const lastCompletedWeek = weeklyStats.weeks
+    .filter(function (w) { return weeklyStats.completedPerWeek[w] > 0; })
+    .reduce(function (max, w) { return w > max ? w : max; }, 0) || null;
+
+  const out = [];
+  out.push(['🏆 SEASON WRAP-UP' + (lastCompletedWeek ? ' (through Week ' + lastCompletedWeek + ')' : ' (season not yet underway)')]);
+  out.push(['']);
+  ranked.forEach(function (s, i) {
+    const record = s.played
+      ? s.correct + '-' + (s.played - s.correct) + ' (' + (s.winPct * 100).toFixed(1) + '%)'
+      : 'no picks made';
+    out.push([(i + 1) + '. ' + s.name + ' — ' + record + '   |   Bankroll: $' + s.bankroll.toFixed(2)]);
+  });
+
+  out.push(['']);
+  out.push(['']);
+  const recapHeaderRow = out.length + 1;
+  out.push(['📝 THE COMMISSIONER\'S COMICAL RECAP']);
+  out.push(['']);
+  // Rank used for "champ"/"last place" jokes is computed only among members who
+  // actually made picks - otherwise a zero-pick ghost sorting to the bottom of
+  // the list would bump the real worst performer out of the "last place" slot.
+  const playedRanked = ranked.filter(function (s) { return s.played > 0; });
+  ranked.forEach(function (s) {
+    const playedIndex = playedRanked.indexOf(s);
+    out.push([s.name + ': ' + buildRoast(s, playedIndex, playedRanked.length)]);
+    out.push(['']);
+  });
+
+  const range = sheet.getRange(1, 1, out.length, 1);
+  range.setValues(out);
+  range.setWrap(true);
+  sheet.getRange(1, 1).setFontWeight('bold').setFontSize(13);
+  sheet.getRange(recapHeaderRow, 1).setFontWeight('bold').setFontSize(13);
+  sheet.setColumnWidth(1, 700);
+}
+
+/** Builds one free-text roast paragraph for a member from their own stats. */
+function buildRoast(s, rankIndex, totalCount) {
+  if (s.played === 0) {
+    return pickVariant(s.name, 'noPicks', [
+      'hasn\u2019t made a single pick all season - the Bigfoot of this league, often discussed, never actually seen.',
+      'has officially ghosted their own bracket. Witness protection, perhaps?',
+      'took "I\u2019ll get to it later" and turned it into a full season-long bit.',
+    ]);
+  }
+
+  const lines = [];
+  const isChamp = rankIndex === 0;
+  const isLast = rankIndex === totalCount - 1;
+
+  if (isChamp) {
+    lines.push(pickVariant(s.name, 'champ', [
+      'is running away with this thing like they have a crystal ball nobody else was issued.',
+      'has been annoyingly, suspiciously good all year - somebody check their browser history.',
+      'is making the rest of the league look like they\u2019re guessing with a dartboard.',
+    ]));
+  } else if (isLast) {
+    lines.push(pickVariant(s.name, 'last', [
+      'is the measuring stick everyone else gets to feel better by comparing themselves to.',
+      'has turned losing into a competitive sport of its own - respect the commitment.',
+      'is proof a coin flip would\u2019ve been a significant upgrade this year.',
+    ]));
+  } else {
+    lines.push(pickVariant(s.name, 'mid', [
+      'is aggressively, unremarkably average - the human embodiment of a .500 record.',
+      'is just sort of... here. Not good, not bad, just present.',
+      'picked exactly hard enough to stay out of this recap\u2019s worst jokes. Mostly.',
+    ]));
+  }
+
+  if (s.winPct >= 0.65) {
+    lines.push('A ' + (s.winPct * 100).toFixed(1) + '% hit rate on a full slate every week - at some point we have to consider this is just skill.');
+  } else if (s.winPct <= 0.45) {
+    lines.push('A ' + (s.winPct * 100).toFixed(1) + '% hit rate - there\u2019s an impressive consistency to being this wrong this often.');
+  }
+
+  if (s.bankroll === 0) {
+    lines.push('And the bankroll? Busted. Flatlined at $0.00 with no signs of revival.');
+  } else if (s.bankroll >= 200) {
+    lines.push('Oh, and they turned the starting $100 into $' + s.bankroll.toFixed(2) + ' - maybe the real talent was the betting, not the picking.');
+  } else if (s.bankroll > 0 && s.bankroll < 30) {
+    lines.push('Bankroll\u2019s down to $' + s.bankroll.toFixed(2) + ' - on life support, still twitching.');
+  }
+
+  const topThird = rankIndex < Math.ceil(totalCount / 3);
+  const bottomThird = rankIndex >= totalCount - Math.ceil(totalCount / 3);
+  if (topThird && s.bankroll < 50) {
+    lines.push('Somehow this good at picking winners and still finding a way to lose money betting on them - that takes real, specific talent.');
+  } else if (bottomThird && s.bankroll > 150) {
+    lines.push('Terrible at picking games, suspiciously rich anyway - truly the luckiest unqualified person in the league.');
+  }
+
+  if (s.worstWeek && s.worstWeek.pct <= 0.3) {
+    lines.push('Week ' + s.worstWeek.week + ' (' + s.worstWeek.correct + '-' + (s.worstWeek.played - s.worstWeek.correct) +
+      ') should be stricken from the record, if only memory worked that way.');
+  }
+  if (s.bestWeek && s.bestWeek.pct >= 0.85) {
+    lines.push('Week ' + s.bestWeek.week + ' (' + s.bestWeek.correct + '-' + (s.bestWeek.played - s.bestWeek.correct) +
+      ') was a thing of beauty, for whatever that\u2019s worth now.');
+  }
+
+  return lines.join(' ');
+}
+
+/** Deterministically picks one of `options`, stable per (name, category) so reruns don't reshuffle jokes. */
+function pickVariant(name, category, options) {
+  const key = name + '|' + category;
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) { hash = (hash * 31 + key.charCodeAt(i)) >>> 0; }
+  return options[hash % options.length];
 }

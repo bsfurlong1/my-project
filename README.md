@@ -128,6 +128,17 @@ sheet derives who each person effectively picked as the winner of each of the
   many games it found odds for — check that number the first time you run
   it. If it's low or zero, ESPN's actual odds format differs from what's
   coded here and the extraction logic needs adjusting against real data.
+- **Season Wrap-Up** tab (read-only): ranks every member best-to-worst by
+  season picking record (win %, tiebreak on total correct picks, then
+  bankroll), with their Gambling Analysis bankroll shown alongside. Below
+  that, a "Commissioner's Comical Recap" — one humorous paragraph per
+  member, built entirely from patterns in their own real numbers (biggest
+  hot/cold streaks, a busted or ballooning bankroll, the irony of a good
+  picker with a terrible bankroll or vice versa, a member who never made a
+  single pick). This is a free, rule-based "roast" generator, not an AI —
+  the specific phrasing is pulled from a fixed set of variants (stable per
+  person, so it doesn't reshuffle every time you recompute), not freshly
+  written prose, so expect some repetition across weeks or leagues.
 - **Members** tab: hidden registry of name/email/tab used internally — no
   need to touch it.
 
