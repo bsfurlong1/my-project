@@ -138,7 +138,11 @@ sheet derives who each person effectively picked as the winner of each of the
   single pick). This is a free, rule-based "roast" generator, not an AI —
   the specific phrasing is pulled from a fixed set of variants (stable per
   person, so it doesn't reshuffle every time you recompute), not freshly
-  written prose, so expect some repetition across weeks or leagues.
+  written prose, so expect some repetition across weeks or leagues. No two
+  members ever get the literal same write-up, though — if two people would
+  otherwise land on an identical paragraph (most likely among several
+  similarly-ranked "mid-pack" members), one of them is automatically
+  bumped to a different variant until every write-up is unique.
 - **Members** tab: hidden registry of name/email/tab used internally — no
   need to touch it.
 

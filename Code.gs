@@ -1298,9 +1298,17 @@ function writeSeasonWrapUp(sheet, members, weeklyStats, gamblingStats) {
   // actually made picks - otherwise a zero-pick ghost sorting to the bottom of
   // the list would bump the real worst performer out of the "last place" slot.
   const playedRanked = ranked.filter(function (s) { return s.played > 0; });
+  const usedRoasts = {}; // guarantees no two members get the literal same write-up
   ranked.forEach(function (s) {
     const playedIndex = playedRanked.indexOf(s);
-    out.push([s.name + ': ' + buildRoast(s, playedIndex, playedRanked.length)]);
+    let salt = 0;
+    let roast = buildRoast(s, playedIndex, playedRanked.length, salt);
+    while (usedRoasts[roast] && salt < 20) {
+      salt++;
+      roast = buildRoast(s, playedIndex, playedRanked.length, salt);
+    }
+    usedRoasts[roast] = true;
+    out.push([s.name + ': ' + roast]);
     out.push(['']);
   });
 
@@ -1312,13 +1320,20 @@ function writeSeasonWrapUp(sheet, members, weeklyStats, gamblingStats) {
   sheet.setColumnWidth(1, 700);
 }
 
-/** Builds one free-text roast paragraph for a member from their own stats. */
-function buildRoast(s, rankIndex, totalCount) {
+/**
+ * Builds one free-text roast paragraph for a member from their own stats.
+ * `salt` (default 0) is mixed into every variant choice below - bumped by
+ * the caller only when this exact paragraph collides with someone else's,
+ * so the common case (salt 0) stays stable across reruns.
+ */
+function buildRoast(s, rankIndex, totalCount, salt) {
+  salt = salt || 0;
   if (s.played === 0) {
-    return pickVariant(s.name, 'noPicks', [
+    return pickVariant(s.name, 'noPicks', salt, [
       'hasn\u2019t made a single pick all season - the Bigfoot of this league, often discussed, never actually seen.',
       'has officially ghosted their own bracket. Witness protection, perhaps?',
       'took "I\u2019ll get to it later" and turned it into a full season-long bit.',
+      'exists purely as a name on a tab - the "pending verification" of fantasy football.',
     ]);
   }
 
@@ -1327,22 +1342,28 @@ function buildRoast(s, rankIndex, totalCount) {
   const isLast = rankIndex === totalCount - 1;
 
   if (isChamp) {
-    lines.push(pickVariant(s.name, 'champ', [
+    lines.push(pickVariant(s.name, 'champ', salt, [
       'is running away with this thing like they have a crystal ball nobody else was issued.',
       'has been annoyingly, suspiciously good all year - somebody check their browser history.',
       'is making the rest of the league look like they\u2019re guessing with a dartboard.',
+      'is on a different level this season, and everyone else is just providing the losses.',
     ]));
   } else if (isLast) {
-    lines.push(pickVariant(s.name, 'last', [
+    lines.push(pickVariant(s.name, 'last', salt, [
       'is the measuring stick everyone else gets to feel better by comparing themselves to.',
       'has turned losing into a competitive sport of its own - respect the commitment.',
       'is proof a coin flip would\u2019ve been a significant upgrade this year.',
+      'is single-handedly keeping the rest of the league out of last place.',
     ]));
   } else {
-    lines.push(pickVariant(s.name, 'mid', [
+    lines.push(pickVariant(s.name, 'mid', salt, [
       'is aggressively, unremarkably average - the human embodiment of a .500 record.',
       'is just sort of... here. Not good, not bad, just present.',
       'picked exactly hard enough to stay out of this recap\u2019s worst jokes. Mostly.',
+      'is quietly, forgettably fine - the beige paint of this league.',
+      'occupies the vast, undifferentiated middle where nobody\u2019s talking about them, good or bad.',
+      'has the competitive fire of a Tuesday afternoon.',
+      'is proof you can coast through an entire season without anyone noticing you\u2019re there.',
     ]));
   }
 
@@ -1377,12 +1398,25 @@ function buildRoast(s, rankIndex, totalCount) {
       ') was a thing of beauty, for whatever that\u2019s worth now.');
   }
 
+  if (salt > 0) {
+    lines.push(pickVariant(s.name, 'saltFiller', salt, [
+      'Somebody has to be in this spot, apparently.',
+      'Make of that what you will.',
+      'The numbers are the numbers.',
+    ]));
+  }
+
   return lines.join(' ');
 }
 
-/** Deterministically picks one of `options`, stable per (name, category) so reruns don't reshuffle jokes. */
-function pickVariant(name, category, options) {
-  const key = name + '|' + category;
+/**
+ * Deterministically picks one of `options`. Stable per (name, category) at
+ * salt 0 so reruns don't reshuffle jokes; a nonzero salt (passed only when
+ * resolving a collision with someone else's identical write-up) shifts the
+ * pick to a different variant.
+ */
+function pickVariant(name, category, salt, options) {
+  const key = name + '|' + category + '|' + salt;
   let hash = 0;
   for (let i = 0; i < key.length; i++) { hash = (hash * 31 + key.charCodeAt(i)) >>> 0; }
   return options[hash % options.length];
